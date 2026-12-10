@@ -53,10 +53,19 @@ def test_default_notice_has_three_seconds_to_read_and_follows_theme(page):
     for theme in ("light", "dark"):
         page.eval(f"applyTheme('{theme}')")
         # a dark capsule with light text in either theme, set apart from the page (lighter in the dark one)
-        back = page.eval("getComputedStyle(timedNotice).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number)")
-        ink = page.eval("getComputedStyle(timedNotice).color.match(/[\\d.]+/g).slice(0, 3).map(Number)")
-        page_back = page.eval("getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).slice(0, 3)"
-                              ".map(Number)")
+        back, ink, page_back = page.eval("""(() => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext('2d', {willReadFrequently: true});
+          const notice = getComputedStyle(timedNotice);
+          const srgb = colour => {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = colour;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+          };
+          return [notice.backgroundColor, notice.color, getComputedStyle(document.body).backgroundColor].map(srgb);
+        })()""")
         assert sum(back) / 3 < 60 and sum(ink) / 3 > 230, (back, ink)
         assert abs(sum(back) - sum(page_back)) > 30, (theme, back, page_back)
     page.wait_for("noticeLeft !== null", timeout=5)

@@ -111,6 +111,23 @@ def test_the_theme_is_chosen_with_the_rest_of_the_appearance(page):
     assert sizes >= 9
 
 
+def test_vibebase_palette_respects_explicit_and_system_theme(page):
+    palette = {
+        "light": ["oklch(0.972 0.04 95)", "oklch(0.948 0.04 95)", "oklch(0.225 0.04 95)"],
+        "dark": ["oklch(0.213 0.04 95)", "oklch(0.261 0.04 95)", "oklch(0.867 0.04 95)"],
+    }
+    for system, explicit in (("dark", "light"), ("light", "dark")):
+        page.call("Emulation.setEmulatedMedia", {"features": [
+            {"name": "prefers-color-scheme", "value": system},
+            {"name": "prefers-reduced-motion", "value": "reduce"},
+        ]})
+        for choice, expected in ((explicit, explicit), ("system", system)):
+            page.eval(f"applyTheme('{choice}')")
+            colours = ("[getComputedStyle(document.body).backgroundColor, "
+                       "getComputedStyle($('side')).backgroundColor, getComputedStyle(document.body).color]")
+            page.wait_for(f"JSON.stringify({colours}) === JSON.stringify({json.dumps(palette[expected])})")
+
+
 def test_the_switchers_enter_mark_is_on_the_row_enter_would_open(page):
     page.eval("commandPalette()")
     page.wait_for("document.querySelectorAll('.palette-option').length > 2")
