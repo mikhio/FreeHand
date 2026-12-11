@@ -2601,6 +2601,7 @@ function setState(state) {
   $("crumb").textContent = state ? (state.project === null ? "No project" : baseName(state.project || state.cwd)) : "";
   $("crumb").title = state?.cwd || "";
   drawModel();
+  drawContextUsage(state);
   $("more").disabled = !state;
   if (state) $("new").removeAttribute("aria-current"); else $("new").setAttribute("aria-current", "page");
   if (!state) { setChanges(null); hint(); return; }
@@ -2770,6 +2771,61 @@ function drawModel() {
   // whose plan or key the open conversation uses (or a new one would), beside Settings where it is changed
   drawService(from.service || "");
   chip.hidden = !from.model;
+}
+
+const compactUsage = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
+let contextUsageKey = "", contextUsageSession = null, contextUsagePinned = false;
+function positionContextUsage() {
+  const card = $("context-usage"), widget = $("context-widget");
+  if (card.hidden) return;
+  const left = widget.getBoundingClientRect().left;
+  const space = document.documentElement.clientWidth;
+  const offset = Math.max(8 - left, Math.min(0, space - 8 - left - card.offsetWidth));
+  card.style.setProperty("--context-left", `${offset}px`);
+}
+function openContextUsage(open) {
+  $("context-usage").hidden = !open;
+  $("context-meter").setAttribute("aria-expanded", String(open));
+  if (open) positionContextUsage();
+  else contextUsagePinned = false;
+}
+function drawContextUsage(state) {
+  const widget = $("context-widget"), used = state?.context_tokens, window = state?.context_window;
+  const usage = state?.last_request_usage;
+  const measured = Number.isFinite(used) && used >= 0 && (used > 0 || usage?.input === 0);
+  const visible = measured && Number.isFinite(window) && window > 0;
+  if (!visible || contextUsageSession !== view.session) openContextUsage(false);
+  widget.hidden = !visible;
+  contextUsageSession = view.session;
+  if (!visible) return;
+  const key = JSON.stringify([used, window, usage]);
+  if (contextUsageKey === key) return;
+  contextUsageKey = key;
+  const share = used / window * 100;
+  const percent = `${Math.round(share)}%`;
+  $("context-percent").textContent = percent;
+  $("context-meter").setAttribute("aria-label", `Context usage: ${percent}`);
+  widget.style.setProperty("--context-used", `${Math.min(share, 100)}%`);
+  const rows = $("context-usage-rows");
+  rows.replaceChildren();
+  const fmt = (n) => compactUsage.format(n);
+  const row = (label, value, cls = "") => {
+    const node = el("div", cls);
+    node.append(el("dt", "", label), el("dd", "", value));
+    rows.append(node);
+  };
+  row("Context window", `${fmt(used)} / ${fmt(window)}`, "usage-window");
+  if (usage && usage.input === used) {
+    // Cache counts partition input. Reasoning is a subset of output, not an additional charge.
+    if (usage.cache_read != null || usage.cache_write != null) {
+      row("Uncached input", fmt(Math.max(0, used - (usage.cache_read ?? 0) - (usage.cache_write ?? 0))));
+      if (usage.cache_read != null) row("Cache read", fmt(usage.cache_read));
+      if (usage.cache_write > 0) row("Cache write", fmt(usage.cache_write));
+    } else row("Input", fmt(used));
+    if (usage.output != null) row("Output", fmt(usage.output));
+    if (usage.reasoning > 0) row("of which reasoning", fmt(usage.reasoning), "usage-subrow");
+  }
+  positionContextUsage();
 }
 
 function hint() {
@@ -6018,6 +6074,29 @@ $("service").addEventListener("click", () => openSettings("usage"));
 for (const kind of ["mouseenter", "focus"]) {
   $("service").addEventListener(kind, () => drawService(serviceLimits.name || "", true));
 }
+$("context-widget").addEventListener("pointerenter", (event) => {
+  if (event.pointerType === "mouse") openContextUsage(true);
+});
+$("context-widget").addEventListener("pointerleave", (event) => {
+  if (event.pointerType === "mouse" && !contextUsagePinned) openContextUsage(false);
+});
+$("context-meter").addEventListener("click", () => {
+  if (contextUsagePinned) openContextUsage(false);
+  else { contextUsagePinned = true; openContextUsage(true); }
+});
+$("context-meter").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) $("context-meter").click();
+});
+$("context-widget").addEventListener("focusout", (event) => {
+  if (!$("context-widget").contains(event.relatedTarget)) openContextUsage(false);
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!$("context-widget").contains(event.target)) openContextUsage(false);
+});
+addEventListener("resize", positionContextUsage);
 $("model").addEventListener("click", () => pickModelAndEffort());
 $("drawer-close").addEventListener("click", closeDrawer);
 $("latest").addEventListener("click", () => {
@@ -6180,6 +6259,11 @@ $("new-conversation").addEventListener("click", newConversation);
 const takesKeys = (node) => node && (node.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A",
                                                                   "SUMMARY"].includes(node.tagName));
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("context-usage").hidden) {
+    event.preventDefault();
+    openContextUsage(false);
+    return;
+  }
   if (event.defaultPrevented) return;
   const mod = event.metaKey || event.ctrlKey;
   const active = document.activeElement;

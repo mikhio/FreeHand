@@ -114,6 +114,15 @@
         <div class="bar">
           <button id="attach" class="icon" type="button" title="Add images or files (or paste, or drop them here)"
                   aria-label="Attach images or files"></button>
+          <div id="context-widget" hidden>
+            <button id="context-meter" type="button" aria-controls="context-usage" aria-expanded="false">
+              <span class="meter-track" aria-hidden="true"><span></span></span><strong id="context-percent"></strong>
+            </button>
+            <section id="context-usage" aria-label="Token usage" hidden>
+              <div class="usage-heading"><strong>Token usage</strong><span>Last model request</span></div>
+              <dl id="context-usage-rows"></dl>
+            </section>
+          </div>
           <span class="grow"></span>
           <button id="model" class="chip" type="button" title="Model and reasoning effort" hidden></button>
           <button id="send" class="round" type="submit" title="Send (Enter)"></button>

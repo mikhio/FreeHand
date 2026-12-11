@@ -613,3 +613,27 @@ def test_an_edit_counts_as_viewing_images_only_when_it_adds_images_and_nothing_e
     assert mod.viewed_images(before, [before[0], *labelled[1:2], *before[2:]]) is None
     assert mod.viewed_images(before, [{"role": "user", "content": "rewritten"}, *before[1:], appended[-1]]) is None
     assert mod.viewed_images(before, [*before[1:], appended[-1]]) is None   # an item dropped as well
+
+
+def test_last_request_usage_is_not_cumulative_and_survives_reload(tmp_path):
+    from freehand.runtime.agent import Agent
+
+    agent = Agent(tmp_path)
+    agent.account({"usage": {"input_tokens": 100, "output_tokens": 9}})
+    agent.account({"usage": {"input_tokens": 400, "output_tokens": 20,
+                             "input_tokens_details": {"cached_tokens": 200, "cache_write_tokens": 50},
+                             "output_tokens_details": {"reasoning_tokens": 7}}})
+    last = {"input": 400, "cache_read": 200, "cache_write": 50, "output": 20, "reasoning": 7}
+    assert agent.meta["input_tokens"] == 500
+    assert agent.meta["last_request_usage"] == last
+    agent._compacting = True
+    agent.account({"usage": {"input_tokens": 900, "output_tokens": 45}})
+    assert agent.meta["last_request_usage"] == last
+    agent.save_meta()
+    restarted = Agent(tmp_path)
+    assert restarted.load_state()
+    assert restarted.meta["last_request_usage"] == last
+    restarted.account({"usage": {"input_tokens": 100, "output_tokens": 9}})
+    assert restarted.meta["last_request_usage"] == {
+        "input": 100, "cache_read": None, "cache_write": None, "output": 9, "reasoning": None,
+    }
