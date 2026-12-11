@@ -1124,6 +1124,7 @@ class Controller:
                 return
         self.suggestions.cancel()
         changes: dict[str, Any] = {key: value}
+        cfg = json.loads((self.dir / "config.json").read_text(encoding="utf-8"))
         if key == "model":
             gw = self.agent.cfg.get("gateway")
             route = session.gateway_route(value, gw) if gw else None
@@ -1133,8 +1134,10 @@ class Controller:
                 except ValueError as exc:
                     raise ControlError(str(exc)) from None
                 changes.update(route)
-            changes.update(session.model_changes(self.agent.cfg, value))
-        cfg = json.loads((self.dir / "config.json").read_text(encoding="utf-8"))
+            # A model's limits may have been edited on disk while this browser session stayed open.
+            current = {**self.agent.cfg, **{k: cfg[k] for k in ("model_options", "model_defaults") if k in cfg}}
+            changes.update(session.model_changes(current, value))
+            self.agent.cfg.update({k: current[k] for k in ("model_options", "model_defaults") if k in current})
         cfg.update(changes)
         session._atomic_write_json(self.dir / "config.json", cfg)
         self.agent.cfg.update(changes)

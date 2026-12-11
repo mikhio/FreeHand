@@ -284,3 +284,22 @@ def test_gateway_model_options_apply_even_when_route_uses_another_protocol(clien
 def test_send_reasoning_setting_reaches_new_sessions(client):
     session.save_setting("send_reasoning", True)
     assert session.new_config(client.hub.cwd, interactive=True)["send_reasoning"] is True
+
+
+def test_model_switch_uses_saved_limits_after_catalog_refresh(client):
+    session.save_setting("model", "gpt-6.2-sol")
+    catalog = {"gpt-6.2-sol": {"context_window": 500000}, "gpt-6.2-astra": {"context_window": 272000}}
+    session._atomic_write_json(session.auth.home() / "models.json", {"models": catalog})
+    sid = wb.create(client)
+    c = client.hub.controller(sid)
+    assert c.agent.cfg["context_window"] == 500000
+    path = c.dir / "config.json"
+    cfg = json.loads(path.read_text())
+    cfg["model_options"] = {model: {"context_window": 1000000} for model in catalog}
+    session._atomic_write_json(path, cfg)
+    for name in ("gpt-6.2-astra", "gpt-6.2-sol"):
+        c.configure("model", name)
+        assert c.state()["model"] == name
+        assert c.state()["context_window"] == 1000000
+        assert json.loads(path.read_text())["context_window"] == 1000000
+        assert session.context_window(name) == catalog[name]["context_window"]
